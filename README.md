@@ -89,7 +89,9 @@ Set `PI_ANTIGRAVITY_ACP_OAUTH_MODE=manual` or `browser` to override auto-detecti
 
 Each Pi profile stores its Google token under `$PI_CODING_AGENT_DIR/antigravity-acp-provider/gemini/antigravity-acp/` (Pi's auth store holds only a non-secret marker). Credentials are isolated per profile and are not shared with `GEMINI_HOME`, macOS Keychain, or other Antigravity clients.
 
-- **Add or switch:** After the first Google sign-in, run `/antigravity-acp auth` while idle. Pick a saved login or **+ Add Google login…**. Extra logins have separate token and session directories under `antigravity-acp-provider/logins/<name>/`. Each Pi process starts with the original `default` login. Switching keeps the Pi chat, so start a new chat first if the next account should not see its history.
+- **Add or switch:** After the first Google sign-in, run `/antigravity-acp auth` while idle. Pick a saved login or **+ Add Google login…**. Extra logins have separate token and session directories under `antigravity-acp-provider/logins/<name>/`. Switching keeps the Pi chat, so start a new chat first if the next account should not see its history.
+- **Startup:** Pi remembers your last selection. **Set default login…** pins a login for new processes or restores **Remember last selection**. If a login is missing, Pi falls back to the last available selection, then the original `default`, then the first remaining name alphabetically.
+- **Remove login…** deletes the chosen local Google credential and its ACP bindings after confirmation, not your Google account or Pi history. Close other Pi processes using it first. Removing the last login requires signing in again.
 - **Replace:** Close other Pi processes using that login before running `/login antigravity-acp`. It clears the selected login and ACP bindings before sign-in.
 - **Logout:** `/antigravity-acp logout` removes the selected Google token and bindings. Pi's `/logout` removes the shared auth marker or API key.
 

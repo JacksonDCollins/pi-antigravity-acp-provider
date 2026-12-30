@@ -47,6 +47,7 @@ import {
 } from "./constants.js";
 export { MANAGED_AUTH_MARKER, PERMISSION_RESULT_KIND, PERMISSION_TOOL_NAME } from "./constants.js";
 import { mapSessionUpdate } from "./acp/events.js";
+import { startupLogin } from "./logins.js";
 import { credentialIdentity, hasSavedGoogleLogin, isGoogleLoginMarker } from "./auth.js";
 import { ensureAntigravityAcpReady } from "./acp/setup.js";
 import { HeadlessOAuthRelay, shouldUseHeadlessOAuth } from "./acp/headless-oauth.js";
@@ -221,7 +222,10 @@ export class AntigravityRuntime {
 		this.ensureAgent = connectionFactory === undefined;
 		this.permissionMode = permissionMode;
 		this.toolActivityMode = options?.toolActivityMode ?? "compact";
-		this.sessionStore = this.usesNativeCli ? undefined : sessionStore ?? (this.ensureAgent ? new AcpSessionStore() : undefined);
+		if (!this.usesNativeCli) {
+			this.activeLogin = startupLogin();
+			this.sessionStore = sessionStore ?? (this.ensureAgent ? new AcpSessionStore(path.join(loginRoot(this.activeLogin), "sessions.json")) : undefined);
+		}
 		this.maxBindings = positiveInt(options?.maxBindings ?? process.env.PI_ANTIGRAVITY_MAX_BINDINGS, DEFAULT_MAX_BINDINGS, 1);
 		this.idleMs = positiveInt(options?.idleMs ?? process.env.PI_ANTIGRAVITY_BINDING_IDLE_MS, DEFAULT_BINDING_IDLE_MS, 1);
 	}
