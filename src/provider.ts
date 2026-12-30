@@ -78,7 +78,7 @@ export function createAntigravityProvider(
 					return credential;
 				},
 				async toAuth(credential) {
-					return { apiKey: savedGoogleLogin(credential.access) };
+					return { apiKey: savedGoogleLogin(credential.access, runtime.loginName) };
 				},
 			},
 			apiKey: {
@@ -132,7 +132,7 @@ export function createAntigravityProvider(
 			try {
 				const key = runtime.usesNativeCli ? undefined
 					: context.credential?.type === "oauth"
-						? savedGoogleLogin(context.credential.access)
+						? savedGoogleLogin(context.credential.access, runtime.loginName)
 						: context.credential?.type === "api_key"
 							? context.credential.key
 							: process.env.GEMINI_API_KEY?.trim();
@@ -161,8 +161,8 @@ export function createAntigravityProvider(
 	return { provider, runtime };
 }
 
-function savedGoogleLogin(marker: string): string {
-	if (!isGoogleLoginMarker(marker) || !hasSavedGoogleLogin()) {
+function savedGoogleLogin(marker: string, name: string): string {
+	if (!isGoogleLoginMarker(marker) || !hasSavedGoogleLogin(name)) {
 		throw new AntigravityAcpError("auth", "No saved Google login for this Pi profile. Run /login antigravity-acp.");
 	}
 	return marker;

@@ -12,8 +12,8 @@ export function isGoogleLoginMarker(value: string): boolean {
 	return value.startsWith(`${MANAGED_AUTH_MARKER}:`);
 }
 
-export function hasSavedGoogleLogin(): boolean {
-	return inspectAntigravityAuth(providerAcpDirectory(), {}).status === "oauth-refreshable";
+export function hasSavedGoogleLogin(name?: string): boolean {
+	return inspectAntigravityAuth(providerAcpDirectory(name), {}).status === "oauth-refreshable";
 }
 
 export function credentialIdentity(apiKey: string | undefined): string {

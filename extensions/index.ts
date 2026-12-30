@@ -41,6 +41,7 @@ import {
 	type PermissionToolResult,
 } from "../src/runtime.js";
 import { acquireSharedRuntime, releaseSharedRuntime } from "../src/shared-runtime.js";
+import { pickLogin } from "./logins.js";
 import { runSetupWizard } from "../src/wizard.js";
 import { completeAntigravityArguments } from "./command-completions.js";
 import { QUESTION_HISTORY_LIMIT } from "../src/acp/elicitation.js";
@@ -168,6 +169,11 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 		getArgumentCompletions: completeAntigravityArguments,
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			const command = args.trim() || "doctor";
+			if (command === "auth") {
+				if (runtime.usesNativeCli) return ctx.ui.notify(NATIVE_AUTH_GUIDANCE, "info");
+				await pickLogin(ctx, runtime);
+				return;
+			}
 			if (command === "setup") {
 				await runSetupWizard(ctx, runtime);
 				return;
@@ -214,7 +220,7 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 				}
 				await runtime.logout();
 				ctx.ui.notify(
-					"Cleared this Pi profile's Google login and saved ACP sessions. Use /logout to remove the Pi sign-in record, or /login antigravity-acp to choose another account.",
+					"Cleared the selected Google login and its saved ACP sessions. Use /logout to remove the Pi sign-in record, or /login antigravity-acp to choose another account.",
 					"info",
 				);
 				return;
@@ -316,7 +322,7 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 					`Runtime: installed=${setup.installedVersion ?? "external/unknown"} approved=${update?.approvedVersion ?? setup.approvedVersion} registry=${update?.latestVersion ?? "unavailable"} updates=${setup.updateMode}; ACP SDK ${ACP_SDK_VERSION}, protocol ${ACP_PROTOCOL_VERSION}`,
 					`Antigravity server: ${entry}`,
 					`Authentication: ${auth.status}${auth.authType ? ` (${auth.authType})` : ""}`,
-					`Credential storage (preflight): ${describeCredentialStorage({ env: providerAcpEnvironment() })}`,
+					`Credential storage (preflight): ${describeCredentialStorage({ env: providerAcpEnvironment(undefined, runtime.loginName) })}`,
 				];
 			}
 			ctx.ui.notify(

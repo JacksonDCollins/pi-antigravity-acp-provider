@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-ai";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createHash } from "node:crypto";
+import path from "node:path";
 
 import {
 	clearAntigravityCredentials,
@@ -27,7 +28,7 @@ import {
 	type AntigravityAuthHealth,
 } from "./acp/antigravity.js";
 import { AntigravityAcpConnection, type AntigravityConnectionOptions } from "./acp/connection.js";
-import { providerAcpDirectory, providerAcpEnvironment } from "./acp/credential-storage.js";
+import { DEFAULT_LOGIN, loginRoot, providerAcpDirectory, providerAcpEnvironment } from "./acp/credential-storage.js";
 import { abortError, AntigravityAcpError, errorMessage } from "./acp/errors.js";
 import { NATIVE_AUTH_GUIDANCE, nativeAgyPermissionPolicy, nativeAgySupportsMcpHttp, resolveNativeAgy } from "./acp/native-cli.js";
 import { contextOverflow, quotaExhaustion } from "./acp/quota.js";
@@ -199,7 +200,9 @@ export class AntigravityRuntime {
 
 	private readonly connectionFactory: AntigravityConnectionFactory;
 	private readonly ensureAgent: boolean;
-	private readonly sessionStore: AcpSessionStore | undefined;
+	private activeLogin = DEFAULT_LOGIN;
+	private switching = false;
+	private sessionStore: AcpSessionStore | undefined;
 	private readonly maxBindings: number;
 	private readonly idleMs: number;
 	private readonly metrics = new RuntimeMetrics();
@@ -327,6 +330,7 @@ export class AntigravityRuntime {
 		this.assertEpoch(epoch);
 		let sessionId: string | undefined;
 		let text = "";
+		const directory = providerAcpDirectory(this.activeLogin);
 		const cwd = resolveUtilityCwd();
 		const connection = this.createConnection({
 			cwd,
@@ -351,7 +355,29 @@ export class AntigravityRuntime {
 		} finally {
 			await connection.close();
 			// agy keeps no index and offers no delete RPC; remove the files only once the process is gone (close() can give up on a process that ignored SIGKILL).
-			if (sessionId && !connection.process.alive) removeConversation(sessionId, providerAcpDirectory());
+			if (sessionId && !connection.process.alive) removeConversation(sessionId, directory);
+		}
+	}
+
+	get loginName(): string {
+		return this.activeLogin;
+	}
+
+	async selectLogin(name: string): Promise<void> {
+		this.assertActive();
+		if (this.usesNativeCli || this.busyKeys.size || this.queues.size || this.logoutInFlight) {
+			throw new Error("Wait for Antigravity to finish before switching logins.");
+		}
+		if (!hasSavedGoogleLogin(name)) throw new Error("This Google login is no longer available.");
+		if (name === this.activeLogin) return;
+		this.switching = true;
+		try {
+			await this.closeBindings();
+			this.quotaCache = undefined;
+			this.sessionStore = new AcpSessionStore(path.join(loginRoot(name), "sessions.json"));
+			this.activeLogin = name;
+		} finally {
+			this.switching = false;
 		}
 	}
 
@@ -359,6 +385,7 @@ export class AntigravityRuntime {
 		signal?: AbortSignal,
 		onProgress?: (message: string) => void,
 		manualInteraction?: ManualGoogleLoginInteraction,
+		newLogin?: string,
 	): Promise<void> {
 		if (this.usesNativeCli) throw new AntigravityAcpError("auth", NATIVE_AUTH_GUIDANCE);
 		this.assertActive();
@@ -374,11 +401,11 @@ export class AntigravityRuntime {
 			this.assertEpoch(epoch);
 			signal?.throwIfAborted();
 			// An explicit /login must not authenticate by silently reusing the old account.
-			await this.logout();
+			if (!newLogin) await this.logout();
 			signal?.throwIfAborted();
 			const loginEpoch = this.bindingEpoch;
 			const cwd = resolveUtilityCwd();
-			connection = this.createConnection({ cwd, env: relay?.env ?? env });
+			connection = this.createConnection({ cwd, env: relay?.env ?? env }, undefined, undefined, newLogin);
 			const initialize = await connection.initialize(signal);
 			this.assertEpoch(loginEpoch);
 			const method = initialize.authMethods?.find((candidate) =>
@@ -421,7 +448,7 @@ export class AntigravityRuntime {
 			this.assertEpoch(loginEpoch);
 			await connection.newSession(cwd, signal);
 			this.assertEpoch(loginEpoch);
-			if (!hasSavedGoogleLogin()) {
+			if (!hasSavedGoogleLogin(newLogin ?? this.activeLogin)) {
 				throw new AntigravityAcpError("auth", "Antigravity did not save a Google login for this Pi profile");
 			}
 		} finally {
@@ -455,7 +482,7 @@ export class AntigravityRuntime {
 	}
 
 	inspectLocalAuth(): AntigravityAuthHealth {
-		return inspectAntigravityAuth(providerAcpDirectory());
+		return inspectAntigravityAuth(providerAcpDirectory(this.activeLogin));
 	}
 
 	logout(): Promise<void> {
@@ -468,7 +495,7 @@ export class AntigravityRuntime {
 	private async resetAuthentication(): Promise<void> {
 		this.quotaCache = undefined;
 		await this.closeBindings();
-		clearAntigravityCredentials(providerAcpDirectory());
+		clearAntigravityCredentials(providerAcpDirectory(this.activeLogin));
 		this.sessionStore?.clear();
 	}
 
@@ -1432,11 +1459,11 @@ export class AntigravityRuntime {
 		await this.dropBinding(binding.key, binding, true);
 	}
 
-	private createConnection(options: AntigravityConnectionOptions, apiKey?: string, nativeMode?: PermissionMode): AntigravityAcpConnection {
+	private createConnection(options: AntigravityConnectionOptions, apiKey?: string, nativeMode?: PermissionMode, login = this.activeLogin): AntigravityAcpConnection {
 		this.assertActive();
 		if (this.logoutInFlight) throw new AntigravityAcpError("auth", "Antigravity ACP logout is in progress");
 		const nativeCli = this.nativeCliPath === undefined ? undefined : resolveNativeAgy(this.nativeCliPath, nativeMode);
-		const env = nativeCli ? { ...options.env ?? process.env } : providerAcpEnvironment(options.env);
+		const env = nativeCli ? { ...options.env ?? process.env } : providerAcpEnvironment(options.env, login);
 		if (apiKey && isGoogleLoginMarker(apiKey)) delete env.GEMINI_API_KEY;
 		const connection = this.connectionFactory({ ...options, env, ...(nativeCli ? { nativeCli } : {}) });
 		this.activeConnections.add(connection);
@@ -1475,6 +1502,7 @@ export class AntigravityRuntime {
 	}
 
 	private assertActive(): void {
+		if (this.switching) throw new Error("Antigravity is switching logins.");
 		if (this.disposed) throw new AntigravityAcpError("process_exit", "Antigravity ACP runtime is closed");
 	}
 }

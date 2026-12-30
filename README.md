@@ -89,8 +89,9 @@ Set `PI_ANTIGRAVITY_ACP_OAUTH_MODE=manual` or `browser` to override auto-detecti
 
 Each Pi profile stores its Google token under `$PI_CODING_AGENT_DIR/antigravity-acp-provider/gemini/antigravity-acp/` (Pi's auth store holds only a non-secret marker). Credentials are isolated per profile and are not shared with `GEMINI_HOME`, macOS Keychain, or other Antigravity clients.
 
-- **Switch accounts:** Close other Pi processes using the profile and run `/login antigravity-acp` (clears the profile's previous cached token and ACP bindings before sign-in).
-- **Logout:** Run `/antigravity-acp logout` (or `account`) to immediately delete the profile's Google token and saved bindings, plus Pi's `/logout` to remove the auth marker or stored API key.
+- **Add or switch:** After the first Google sign-in, run `/antigravity-acp auth` while idle. Pick a saved login or **+ Add Google login…**. Extra logins have separate token and session directories under `antigravity-acp-provider/logins/<name>/`. Each Pi process starts with the original `default` login. Switching keeps the Pi chat, so start a new chat first if the next account should not see its history.
+- **Replace:** Close other Pi processes using that login before running `/login antigravity-acp`. It clears the selected login and ACP bindings before sign-in.
+- **Logout:** `/antigravity-acp logout` removes the selected Google token and bindings. Pi's `/logout` removes the shared auth marker or API key.
 
 ## Models & reasoning
 

@@ -22,12 +22,21 @@ export function fileBackedAcpEnvironment(home: string, env: NodeJS.ProcessEnv = 
 	};
 }
 
-export function providerAcpEnvironment(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-	return fileBackedAcpEnvironment(path.resolve(resolveConfigRoot(), "gemini"), env);
+export const DEFAULT_LOGIN = "default";
+export const LOGIN_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export function loginRoot(name: string): string {
+	if (name === DEFAULT_LOGIN) return resolveConfigRoot();
+	if (!LOGIN_NAME.test(name)) throw new Error("Use 1–32 lowercase letters, numbers, _ or - (start with a letter or number).");
+	return path.join(resolveConfigRoot(), "logins", name);
 }
 
-export function providerAcpDirectory(): string {
-	return resolveAntigravityAcpDirectory(providerAcpEnvironment());
+export function providerAcpEnvironment(env?: NodeJS.ProcessEnv, name = DEFAULT_LOGIN): NodeJS.ProcessEnv {
+	return fileBackedAcpEnvironment(path.resolve(loginRoot(name), "gemini"), env);
+}
+
+export function providerAcpDirectory(name = DEFAULT_LOGIN): string {
+	return resolveAntigravityAcpDirectory(providerAcpEnvironment(undefined, name));
 }
 
 const SECURITY_CLI = "/usr/bin/security";
