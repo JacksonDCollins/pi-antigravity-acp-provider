@@ -27,6 +27,11 @@ export class AntigravityAcpError extends Error {
 	}
 }
 
+export function stalledAfterProgress(error: unknown): boolean {
+	const details = error instanceof AntigravityAcpError ? error.details : undefined;
+	return details?.reason === "prompt_stalled" && Boolean(details.sawTool || details.sawReply);
+}
+
 export class AcpOperationTimeoutError extends AntigravityAcpError {
 	constructor(readonly operation: string, timeoutMs: number, detail = "") {
 		super("timeout", `Antigravity ACP ${operation} timed out after ${timeoutMs}ms${detail.trim() ? `: ${redact(detail.trim())}` : ""}`);

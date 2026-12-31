@@ -295,6 +295,18 @@ describe("extension entry point", () => {
 		});
 	});
 
+	it("dispatches reset-session only for the current idle Pi chat", async () => {
+		const { pi, ctx } = await load("current");
+		const { AntigravityRuntime } = await import("../src/runtime.js");
+		const reset = vi.spyOn(AntigravityRuntime.prototype, "resetSession");
+		const command = pi.commands.get("antigravity-acp")!;
+		await command.handler("reset-session", { ...ctx, isIdle: () => false } as never);
+		expect(reset).not.toHaveBeenCalled();
+		await command.handler("reset-session", { ...ctx, isIdle: () => true } as never);
+		expect(reset).toHaveBeenCalledExactlyOnceWith("current");
+		expect(connections).toHaveLength(0);
+	});
+
 	it("completes arguments on the existing commands without opening an ACP connection", async () => {
 		const { pi, ctx } = await load("parent");
 		for (const name of ["antigravity-acp", "gemini-acp"]) {

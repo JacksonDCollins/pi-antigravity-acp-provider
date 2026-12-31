@@ -169,6 +169,15 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 		getArgumentCompletions: completeAntigravityArguments,
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
 			const command = args.trim() || "doctor";
+			if (command === "reset-session") {
+				if (!ctx.isIdle()) {
+					ctx.ui.notify("Wait for Pi to finish or cancel the current turn before resetting.", "warning");
+					return;
+				}
+				await runtime.resetSession(ctx.sessionManager.getSessionId());
+				ctx.ui.notify("ACP session reset. The next message will start a fresh session using this Pi chat’s history.", "info");
+				return;
+			}
 			if (command === "auth") {
 				if (runtime.usesNativeCli) return ctx.ui.notify(NATIVE_AUTH_GUIDANCE, "info");
 				await pickLogin(ctx, runtime);
@@ -295,7 +304,7 @@ export function registerAntigravityAcp(pi: ExtensionAPI, connectionFactory?: Ant
 			const verbose = command === "doctor --verbose";
 			if (command !== "doctor" && command !== "status" && !verbose) {
 				ctx.ui.notify(
-					"Usage: /antigravity-acp [setup|doctor|status|quota|update|updates|logout|account|qualify|permissions|tool-activity]",
+					"Usage: /antigravity-acp [setup|doctor|status|quota|update|updates|auth|reset-session|logout|account|qualify|permissions|tool-activity]",
 					"warning",
 				);
 				return;

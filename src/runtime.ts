@@ -29,7 +29,7 @@ import {
 } from "./acp/antigravity.js";
 import { AntigravityAcpConnection, type AntigravityConnectionOptions } from "./acp/connection.js";
 import { DEFAULT_LOGIN, loginRoot, providerAcpDirectory, providerAcpEnvironment } from "./acp/credential-storage.js";
-import { abortError, AntigravityAcpError, errorMessage } from "./acp/errors.js";
+import { abortError, AntigravityAcpError, errorMessage, stalledAfterProgress } from "./acp/errors.js";
 import { NATIVE_AUTH_GUIDANCE, nativeAgyPermissionPolicy, nativeAgySupportsMcpHttp, resolveNativeAgy } from "./acp/native-cli.js";
 import { contextOverflow, quotaExhaustion } from "./acp/quota.js";
 import { confirmsPermissionMode, permissionModeId, unsupportedPermissionMode } from "./acp/permission-policy.js";
@@ -611,6 +611,18 @@ export class AntigravityRuntime {
 		this.sessionBuiltinTools.set(piSessionId, isBuiltin);
 	}
 
+	/** Forget only the current login's ACP binding. Keep the Pi session's cwd and tools registered. */
+	async resetSession(piSessionId: string): Promise<void> {
+		this.assertActive();
+		const key = `sid:${piSessionId}`;
+		if (this.busyKeys.has(key) || this.queues.has(key) || this.logoutInFlight) {
+			throw new Error("Wait for Antigravity to finish before resetting this session.");
+		}
+		const binding = [...this.resolvedBindings].find(item => item.key === key);
+		if (this.sessionStore?.get(piSessionId)) this.sessionStore.remove(piSessionId);
+		if (binding) await this.dropBinding(key, binding);
+	}
+
 	/** Closes one Pi session's binding but keeps its saved record so a later turn can resume it. */
 	async closeSession(piSessionId: string): Promise<void> {
 		const key = `sid:${piSessionId}`;
@@ -918,7 +930,9 @@ export class AntigravityRuntime {
 				if (isAbort(error) || binding.abortRequested) abortTurn(binding);
 				const refused = error instanceof AntigravityAcpError && (error.code === "quota" || error.code === "overflow");
 				// Evict closing connections before failing the stream can wake a retry.
-				if (!refused && isConnectionDead(binding.connection)) await this.dropBinding(key, binding);
+				// A stalled trajectory can retain an orphaned background task across ACP restarts.
+				if (stalledAfterProgress(error)) await this.dropBinding(key, binding, true);
+				else if (!refused && isConnectionDead(binding.connection)) await this.dropBinding(key, binding);
 				binding.writer?.fail(error, isAbort(error));
 				// agy keeps a refused prompt in its session while Pi does not count it as seen, so a retry on that
 				// session would append the unseen tail again; rebuild the next turn from Pi history instead.

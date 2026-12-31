@@ -327,6 +327,29 @@ describe("slash commands", () => {
 });
 
 describe("session lifecycle", () => {
+	it.each([false, true])("resets only this chat's binding (already closed: %s)", async closed => {
+		const { root } = setup();
+		const store = new AcpSessionStore(path.join(root, "sessions.json"));
+		const { runtime, connections, entries } = setup(undefined, "yolo", store);
+		runtime.setSessionCwd("A", root);
+		const first = await turn(runtime, [user("first request")], "A");
+		await turn(runtime, [user("other chat")], "B");
+		const other = store.get("B");
+		if (closed) await runtime.closeSession("A");
+		await runtime.resetSession("A");
+		expect(store.get("A")).toBeUndefined();
+		expect(store.get("B")).toEqual(other);
+		expect(connections[0]!.process.alive).toBe(false);
+		expect(connections[1]!.process.alive).toBe(true);
+		expect(entries().filter(entry => entry.method === "session/prompt")).toHaveLength(2);
+		const next = await turn(runtime, [user("first request"), first, user("next request", 2)], "A");
+		expect(next.stopReason).toBe("stop");
+		expect(entries().some(entry => entry.method === "session/load" || entry.method === "session/resume")).toBe(false);
+		expect(entries().filter(entry => entry.method === "session/new")).toHaveLength(3);
+		if (!closed) expect(store.get("A")?.cwd).toBe(root);
+		expect(JSON.stringify(entries().filter(entry => entry.method === "session/prompt").at(-1)?.prompt)).toContain("first request");
+	});
+
 	it("closes only the ending session and keeps its saved record", async () => {
 		const fixture = setup();
 		const store = new AcpSessionStore(path.join(fixture.root, "sessions.json"));
@@ -352,6 +375,7 @@ describe("session lifecycle", () => {
 		const drained = (async () => { for await (const event of writer.stream) events.push(event); })();
 		await vi.waitFor(() => expect(entries().some((entry) => entry.method === "session/prompt")).toBe(true));
 
+		await expect(runtime.resetSession("A")).rejects.toThrow("Wait for Antigravity");
 		await runtime.closeSession("A");
 
 		await drained;
@@ -1479,14 +1503,19 @@ describe("closed connection eviction and retry recovery", () => {
 	});
 
 	it.each(["reply then stall", "tool then stall"])("does not replay a submitted prompt after %s", async text => {
+		const store = new AcpSessionStore(path.join(setup().root, "sessions.json"));
 		const runtime = new AntigravityRuntime(options => new AntigravityAcpConnection({
 			...options, command: process.execPath, args: [fakeAgent],
 			promptIdleTimeoutMs: 120, promptWorkIdleTimeoutMs: 240,
-		}));
+		}), "yolo", store);
 		runtimes.push(runtime);
 		const submit = vi.fn(() => turn(runtime, [user(text)]));
 		const result = await retryAssistantCall(submit, { enabled: true, maxRetries: 3, baseDelayMs: 1 }, undefined);
 		expect(submit).toHaveBeenCalledTimes(1);
+		expect(store.get("safety")).toBeUndefined();
+		const next = await turn(runtime, [user(text), result, user("what happened?", 2)]);
+		expect(next.stopReason).toBe("stop");
+		expect((await runtime.snapshot()).processes[0]?.restored).toBe(false);
 		expect(result.stopReason).toBe("error");
 		expect(isRetryableAssistantError(result)).toBe(false);
 		expect(result.diagnostics).toContainEqual(expect.objectContaining({
@@ -1525,7 +1554,7 @@ describe("closed connection eviction and retry recovery", () => {
 		expect(connections[0]?.process.alive).toBe(false);
 	});
 
-	it("commits consumed tool continuation context before awaiting prompt completion so retry does not resend external-delta or user prompt", async () => {
+	it("rebuilds from Pi history after a stalled tool continuation without automatically replaying it", async () => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), "acp-tool-continuation-retry-"));
 		roots.push(root);
 		const log = path.join(root, "calls.jsonl");
@@ -1572,20 +1601,17 @@ describe("closed connection eviction and retry recovery", () => {
 		expect(stalled.diagnostics).toContainEqual(expect.objectContaining({
 			error: expect.objectContaining({ code: "timeout", message: expect.stringContaining("timed out") }),
 		}));
-		expect(store.get("cont-retry")?.messageCount).toBe(contContext.messages.length);
-
-		// Manual retry on the restored session must send only WARM_CONTINUATION without external-delta or duplicate user prompt.
-		const retried = await drain(runtime.stream(model, contContext, { sessionId: "cont-retry", apiKey: "test-key" }));
-		expect(retried.stopReason).toBe("stop");
-		const prompts = fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean)
-			.map((line) => JSON.parse(line) as { method: string; prompt?: Array<{ type: string; text?: string }> })
-			.filter((entry) => entry.method === "session/prompt");
+		expect(store.get("cont-retry")).toBeUndefined();
+		const nextContext = normalizeContext({ tools, messages: [...contContext.messages, stalled, user("check results", 3)] });
+		const next = await drain(runtime.stream(model, nextContext, { sessionId: "cont-retry", apiKey: "test-key" }));
+		expect(next.stopReason).toBe("stop");
+		const calls = fs.readFileSync(log, "utf8").trim().split("\n")
+			.map(line => JSON.parse(line) as { method: string; prompt?: unknown });
+		expect(calls.filter(entry => entry.method === "session/new")).toHaveLength(2);
+		expect(calls.some(entry => entry.method === "session/resume" || entry.method === "session/load")).toBe(false);
+		const prompts = calls.filter(entry => entry.method === "session/prompt");
 		expect(prompts).toHaveLength(2);
-		expect(prompts[1]?.prompt).toEqual([
-			{
-				type: "text",
-				text: "Continue the current Pi user request already given in this session. Incorporate the latest tool results without repeating completed tool actions.",
-			},
-		]);
+		expect(JSON.stringify(prompts[1]?.prompt)).toContain("bridge-output-payload");
+		expect(JSON.stringify(prompts[1]?.prompt)).toContain("check results");
 	});
 });

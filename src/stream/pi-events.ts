@@ -8,7 +8,7 @@ import {
 	type ToolCall,
 } from "@earendil-works/pi-ai";
 
-import { AntigravityAcpError, errorMessage } from "../acp/errors.js";
+import { AntigravityAcpError, errorMessage, stalledAfterProgress } from "../acp/errors.js";
 import { ERROR_DIAGNOSTIC_TYPE } from "../constants.js";
 import { isJsonObject } from "./json.js";
 import { emptyUsage } from "./usage.js";
@@ -93,10 +93,9 @@ export class PiEventWriter {
 		this.terminal = true;
 		this.message.stopReason = aborted ? "aborted" : "error";
 		const diagnosticMessage = errorMessage(cause);
-		const details = cause instanceof AntigravityAcpError ? cause.details : undefined;
 		// Pi classifies retries by errorMessage text. Keep transient keywords and stderr in diagnostics only after work.
-		this.message.errorMessage = details?.reason === "prompt_stalled" && (details.sawTool || details.sawReply)
-			? "Antigravity stopped responding after starting work. Completion is unconfirmed. Check the result before resubmitting."
+		this.message.errorMessage = stalledAfterProgress(cause)
+			? "Antigravity stopped responding after starting work. Completion is unconfirmed. Check the result before resubmitting. The next turn will start a fresh ACP session."
 			: diagnosticMessage;
 		// Hosts and extensions read the error code and details here instead of parsing errorMessage.
 		if (cause instanceof AntigravityAcpError) {

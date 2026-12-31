@@ -5,6 +5,7 @@ const SUBCOMMANDS = [
 	{ name: "update", description: "Install the latest signed runtime" },
 	{ name: "updates", description: "Configure runtime updates", options: ["automatic", "notify", "manual"] },
 	{ name: "auth", description: "Choose or add a saved Google login" },
+	{ name: "reset-session", description: "Start fresh on the next turn without losing Pi history or login" },
 	{ name: "logout", description: "Clear the selected Google login and its ACP sessions" },
 	{ name: "permissions", description: "Configure permission mode", options: ["default", "auto-edit", "yolo"] },
 	{ name: "tool-activity", description: "Configure tool progress display", options: ["off", "compact", "full"] },
