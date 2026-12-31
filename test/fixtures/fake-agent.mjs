@@ -608,6 +608,16 @@ for await (const line of rl) {
 				usage: { inputTokens: 600, cachedReadTokens: 400, outputTokens: 200, thoughtTokens: 50, totalTokens: 1200 } } });
 			continue;
 		}
+		if (text.endsWith("reply then stall") || text.endsWith("tool then stall")) {
+			if (text.endsWith("tool then stall")) {
+				notify({ sessionUpdate: "tool_call_update", toolCallId: "native", status: "in_progress" });
+			} else {
+				notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Work complete." } });
+			}
+			process.stderr.write("HTTP 502: timed out\n");
+			hangingPromptId = id;
+			continue; // No terminal session/prompt response.
+		}
 		if (!continuing && text.includes("hang")) {
 			hangingPromptId = id;
 			continue;

@@ -92,13 +92,18 @@ export class PiEventWriter {
 		this.closeOpen();
 		this.terminal = true;
 		this.message.stopReason = aborted ? "aborted" : "error";
-		this.message.errorMessage = errorMessage(cause);
+		const diagnosticMessage = errorMessage(cause);
+		const details = cause instanceof AntigravityAcpError ? cause.details : undefined;
+		// Pi classifies retries by errorMessage text. Keep transient keywords and stderr in diagnostics only after work.
+		this.message.errorMessage = details?.reason === "prompt_stalled" && (details.sawTool || details.sawReply)
+			? "Antigravity stopped responding after starting work. Completion is unconfirmed. Check the result before resubmitting."
+			: diagnosticMessage;
 		// Hosts and extensions read the error code and details here instead of parsing errorMessage.
 		if (cause instanceof AntigravityAcpError) {
 			(this.message.diagnostics ??= []).push({
 				type: ERROR_DIAGNOSTIC_TYPE,
 				timestamp: Date.now(),
-				error: { name: cause.name, message: this.message.errorMessage, code: cause.code },
+				error: { name: cause.name, message: diagnosticMessage, code: cause.code },
 				...(cause.details ? { details: cause.details } : {}),
 			});
 		}

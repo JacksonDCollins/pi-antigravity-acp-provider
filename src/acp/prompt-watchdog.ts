@@ -7,6 +7,16 @@ export class PromptWatchdog {
 	private holds = 0;
 	private permissions = 0;
 	private readonly tools = new Set<string>();
+	private sawTool = false;
+	private sawReply = false;
+	private lastUpdate = "none";
+
+	get progress() {
+		return {
+			lastUpdate: this.lastUpdate, pendingTools: this.tools.size, permissions: this.permissions, holds: this.holds,
+			sawTool: Number(this.sawTool), sawReply: Number(this.sawReply),
+		};
+	}
 	private disposed = false;
 	private fired = false;
 
@@ -40,7 +50,10 @@ export class PromptWatchdog {
 	noteUpdate(notification: SessionNotification): void {
 		if (this.disposed || this.fired) return;
 		const update = notification.update;
+		this.lastUpdate = update.sessionUpdate;
+		if (update.sessionUpdate === "agent_message_chunk") this.sawReply = true;
 		if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
+			this.sawTool = true;
 			if (update.status === "completed" || update.status === "failed") this.tools.delete(update.toolCallId);
 			else if (update.sessionUpdate === "tool_call" || update.status === "pending" || update.status === "in_progress") {
 				this.tools.add(update.toolCallId);
@@ -67,6 +80,7 @@ export class PromptWatchdog {
 
 	private acquire(kind: "holds" | "permissions"): () => void {
 		if (this.disposed || this.fired) return () => undefined;
+		this.sawTool = true;
 		this[kind] += 1;
 		this.arm();
 		let released = false;

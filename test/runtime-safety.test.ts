@@ -1478,6 +1478,24 @@ describe("closed connection eviction and retry recovery", () => {
 		}
 	});
 
+	it.each(["reply then stall", "tool then stall"])("does not replay a submitted prompt after %s", async text => {
+		const runtime = new AntigravityRuntime(options => new AntigravityAcpConnection({
+			...options, command: process.execPath, args: [fakeAgent],
+			promptIdleTimeoutMs: 120, promptWorkIdleTimeoutMs: 240,
+		}));
+		runtimes.push(runtime);
+		const submit = vi.fn(() => turn(runtime, [user(text)]));
+		const result = await retryAssistantCall(submit, { enabled: true, maxRetries: 3, baseDelayMs: 1 }, undefined);
+		expect(submit).toHaveBeenCalledTimes(1);
+		expect(result.stopReason).toBe("error");
+		expect(isRetryableAssistantError(result)).toBe(false);
+		expect(result.diagnostics).toContainEqual(expect.objectContaining({
+			error: expect.objectContaining({ code: "timeout", message: expect.stringContaining("timed out") }),
+			details: expect.objectContaining({ pendingTools: text.startsWith("tool") ? 1 : 0 }),
+		}));
+		if (text.startsWith("reply")) expect(result.content).toContainEqual({ type: "text", text: "Work complete." });
+	});
+
 	it("completes binding eviction before failing the stream when process teardown is slow", async () => {
 		const root = fs.mkdtempSync(path.join(os.tmpdir(), "acp-slow-teardown-"));
 		roots.push(root);
@@ -1549,10 +1567,14 @@ describe("closed connection eviction and retry recovery", () => {
 		// Continuation delivers the tool result to ACP, then stalls during "bridge delayed" (500ms > 80ms watchdog).
 		const stalled = await drain(runtime.stream(model, contContext, { sessionId: "cont-retry", apiKey: "test-key" }));
 		expect(stalled.stopReason).toBe("error");
-		expect(stalled.errorMessage).toContain("timed out");
+		expect(stalled.errorMessage).toContain("Completion is unconfirmed");
+		expect(isRetryableAssistantError(stalled)).toBe(false);
+		expect(stalled.diagnostics).toContainEqual(expect.objectContaining({
+			error: expect.objectContaining({ code: "timeout", message: expect.stringContaining("timed out") }),
+		}));
 		expect(store.get("cont-retry")?.messageCount).toBe(contContext.messages.length);
 
-		// Retry on the restored session must send only WARM_CONTINUATION without external-delta or duplicate user prompt.
+		// Manual retry on the restored session must send only WARM_CONTINUATION without external-delta or duplicate user prompt.
 		const retried = await drain(runtime.stream(model, contContext, { sessionId: "cont-retry", apiKey: "test-key" }));
 		expect(retried.stopReason).toBe("stop");
 		const prompts = fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean)

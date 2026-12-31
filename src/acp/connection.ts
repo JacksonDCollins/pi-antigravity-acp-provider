@@ -471,7 +471,8 @@ export class AntigravityAcpConnection {
 		const watchdog = new PromptWatchdog(this.promptIdleTimeoutMs, this.promptWorkIdleTimeoutMs, (busy, ms) => {
 			const detail = this.process.stderrTail.trim() ? `: ${this.process.stderrTail.trim()}` : "";
 			rejectStall(new AntigravityAcpError("timeout",
-				`Antigravity ACP session/prompt timed out: no ${busy ? "tool/permission " : ""}progress for ${ms}ms${detail}`));
+				`Antigravity ACP session/prompt timed out: no ${busy ? "tool/permission " : ""}progress for ${ms}ms${detail}`,
+				{ details: { reason: "prompt_stalled", idleMs: ms, ...watchdog.progress } }));
 			void this.close().catch(() => undefined);
 		});
 		// agy retries a 429 without updating or answering; fail the prompt before the idle watchdog.
